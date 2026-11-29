@@ -1,0 +1,7 @@
+[
+  {"id": "starter-star", "column": "now", "order": 0, "title": "Star the agent-kanban repo on GitHub", "group": "Admin",
+   "firstStep": "Click the star. It's currently on sale (free).", "doneWhen": "The star is yellow and you feel generous.", "why": "It makes a stranger's whole week.",
+   "ref": "https://github.com/berupe/agent-kanban"},
+  {"id": "starter-breathe", "column": "now", "order": 1, "title": "Breathe deeply", "group": "Body",
+   "firstStep": "Spend 30 seconds being grateful for your blessings.", "doneWhen": "Your shoulders have left your ears.", "why": "You're doing better than your to-do list thinks."}
+]

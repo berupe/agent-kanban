@@ -10,9 +10,9 @@ It's one HTML file that runs as a [Claude artifact](https://claude.ai) with a sm
 
 Tell Claude:
 
-> Publish `board.html` from https://github.com/berupe/agent-kanban as an artifact with the `db` capability, then open it.
+> Publish `board.html` from https://github.com/berupe/agent-kanban as an artifact with the `db` capability, add the cards in `starter-cards.json` to its `cards` collection, then open it.
 
-Then add your first cards from chat ("add a card: renew the domain, due Dec 19") or with the **+** button.
+It comes with two starter cards to get you going. Add your own from chat ("add a card: renew the domain, due Dec 19") or with the **+** button.
 
 ## How it works
 
@@ -36,6 +36,7 @@ Cards live in the `cards` collection. One document per card:
 | `trigger` | Waiting cards: what it's waiting for |
 | `date` | Dated cards: `YYYY-MM-DD` |
 | `group` | Optional tag, like `Admin` |
+| `ref` | Optional link or file |
 | `doneAt` | Set when moved to `done` |
 
 Rules: keep Now at three cards or fewer. Put new cards in the right column. Mark cards done when the user says so in chat.
