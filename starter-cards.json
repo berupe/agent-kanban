@@ -3,7 +3,7 @@
    "firstStep": "Click the star at the top of the repo page.", "doneWhen": "The star is yellow and you feel generous.", "why": "Stars help other people find it.",
    "ref": "https://github.com/berupe/agent-kanban"},
   {"id": "starter-breathe", "column": "now", "order": 1, "title": "Breathe deeply", "group": "Body",
-   "firstStep": "Spend 30 seconds being grateful for your blessings.", "doneWhen": "Your shoulders have left your ears.", "why": "You're doing better than your to-do list thinks."},
+   "firstStep": "Think of one thing you're grateful for.", "doneWhen": "You feel a little lighter.", "why": "You're doing better than your to-do list thinks."},
   {"id": "starter-share", "column": "next", "order": 0, "title": "Share how you use this board, or an idea to make it better",
    "firstStep": "Open an issue on the repo. One sentence is plenty.", "doneWhen": "Posted.", "why": "It's open source and made to be shared. Your idea might end up in everyone's board.",
    "ref": "https://github.com/berupe/agent-kanban/issues"}
