@@ -1,0 +1,1203 @@
+<title>Task board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@400;500;600&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.js"></script>
+<style>
+/* Layout: iOS grouped lists. Large title, then the Now group (one large lead card plus up to two rows),
+   then Next / Waiting / Dated / Someday as tabs on a phone and as columns on a computer. Details live in a sheet.
+   One deliberate look: a near-black page and quiet panels. The top box leads and the columns step back. Colour lives
+   only in the road behind everything, Now's purple first steps, the ring on the lead circle, and the burst on a tick. */
+:root {
+  --bg: #0f1110;
+  --surface: #171918;
+  --fill: rgba(236, 236, 228, .09);
+  --label: #ecece4;
+  --label-2: rgba(236, 236, 228, .68);
+  --label-3: rgba(236, 236, 228, .34);
+  --sep: rgba(236, 236, 228, .09);
+  --blue: #8fb6ee;
+  --purple: #c6a6ee;
+  --red: #ee8a80;
+  --on-blue: #0f1110;
+  --scrim: rgba(0, 0, 0, .6);
+  --lift: 0 16px 40px rgba(0, 0, 0, .6);
+  --spectrum: #e0736f, #e8a55a, #d8cf6a, #6fbf8f, #5f8fe0, #9a6fd8;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --r: 12px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--label); font: 17px/1.35 var(--font);
+  -webkit-font-smoothing: antialiased; padding-inline: 16px; padding-block: 12px 40px;
+}
+.wrap { position: relative; z-index: 1; max-width: 1540px; margin-inline: auto; display: flex; flex-direction: column; gap: 22px; }
+#road { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; image-rendering: pixelated; }
+#road.ribbon { position: absolute; inset: 0 0 auto 0; height: var(--road-h, 460px); }
+#sparks { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 50; pointer-events: none; }
+h1, h2, h3, p { margin: 0; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; border-radius: 8px; }
+
+/* The title and Now stay a centred 1080px block; only the columns use the full page width */
+.bar, .now-block { width: 100%; max-width: 1080px; margin-inline: auto; }
+
+/* Title bar */
+.bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 8px; }
+.bar h1 { font: 500 46px/1 "Handjet", var(--font-display); letter-spacing: .01em; }
+.bar .sub { font-size: 13px; color: var(--label-2); margin-top: 2px; }
+.bar .sub:empty { display: none; }
+.plus {
+  width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--fill); color: var(--blue);
+  display: grid; place-items: center; cursor: pointer; flex: none;
+}
+.plus svg { width: 18px; height: 18px; }
+
+/* Section header */
+.sh { font-size: 13px; color: var(--label-2); text-transform: uppercase; letter-spacing: .02em; padding: 12px 14px 2px; }
+
+/* Grouped list */
+.group { background: var(--surface); border-radius: var(--r); overflow: hidden; }
+.list { display: flex; flex-direction: column; min-height: 46px; }
+.row {
+  display: flex; align-items: center; gap: 12px; padding: 11px 8px 11px 14px; position: relative;
+  cursor: pointer; background: var(--surface);
+}
+.row + .row::before, .row + .placeholder::before, .placeholder + .row::before {
+  content: ""; position: absolute; top: 0; left: 50px; right: 0; height: .5px; background: var(--sep);
+}
+.row:active { background: var(--fill); }
+.row .text { flex: 1; min-width: 0; }
+.row .m { font-size: 13px; color: var(--label-2); margin-top: 2px; overflow-wrap: anywhere; }
+.m .date.late { color: var(--red); font-weight: 600; }
+.check {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--label-3);
+  background: transparent; cursor: pointer; display: grid; place-items: center; padding: 0;
+  transition: background .15s, border-color .15s;
+}
+.check svg { width: 13px; height: 13px; opacity: 0; color: var(--bg); }
+.start .check, .check:hover {
+  border: 2px solid transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, conic-gradient(from 210deg, var(--spectrum), #e0736f) border-box;
+}
+.row.ticked .check { background: conic-gradient(from 210deg, var(--spectrum), #e0736f); border-color: transparent; animation: tick-pop .6s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes tick-pop { from { transform: scale(.7); } }
+.row.ticked .check svg { opacity: 1; }
+.row.ticked .t { color: var(--label-2); }
+.handle {
+  flex: none; width: 34px; height: 34px; border: 0; background: transparent; color: var(--label-3);
+  display: grid; place-items: center; cursor: grab; touch-action: none; border-radius: 8px;
+}
+.handle svg { width: 18px; height: 12px; }
+.empty { color: var(--label-2); font-size: 15px; padding: 13px 16px; }
+/* Category: a quiet grey line under the title; Now rows on wide screens show a pill on the right instead */
+.tag {
+  flex: none; max-width: 38%; font-size: 12px; font-weight: 600; line-height: 1.2; padding: 4px 9px;
+  border-radius: 999px; color: var(--label-2); background: var(--fill);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tag.quiet {
+  display: block; max-width: none; margin-top: 2px; padding: 0; border-radius: 0; background: none;
+  color: var(--label-2); font-size: 13px; font-weight: 400; line-height: inherit; white-space: normal;
+}
+.row > .tag { display: none; }
+.row .t { overflow-wrap: break-word; }
+.sheet .tag { display: inline-block; max-width: 100%; margin-bottom: 8px; }
+
+/* Lead card */
+.start { padding: 18px 12px 18px 14px; align-items: flex-start; }
+.start .check { width: 30px; height: 30px; margin-top: 2px; }
+.start .check svg { width: 15px; height: 15px; }
+.start .t { font: 700 22px/1.2 var(--font-display); letter-spacing: -.01em; }
+.start .tag { margin-top: 3px; }
+.row .first { font-size: 14px; color: var(--purple); margin-top: 2px; overflow-wrap: anywhere; }
+.start .first { font-size: 15px; margin-top: 6px; }
+.start .m { margin-top: 6px; }
+
+/* Segmented control (phone) */
+.seg { display: flex; background: var(--fill); border-radius: 9px; padding: 2px; gap: 2px; margin-bottom: 10px; }
+.seg button {
+  flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 7px; padding: 6px 2px;
+  font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.seg button[aria-selected="true"] { background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.seg button .n { color: var(--label-2); font-weight: 400; margin-left: 3px; }
+.seg button.drop-hint { background: color-mix(in srgb, var(--blue) 18%, transparent); }
+.lanes { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.lane { min-width: 0; }
+/* The top box leads; the columns step back. */
+.now-block { --surface: #1e211f; }
+.lanes { --surface: #131514; color: rgba(236, 236, 228, .84); }
+.queue { margin-top: 26px; position: relative; }
+/* Trays: each column's cards sit in a drawer that slides up under its heading. Closing is a soft-close: it speeds
+   up, a damper catches it just short of shut, then it eases home and seats with a small bump. Opening glides out,
+   runs a hair past and settles. The motion lives in slideTray() below. On a phone the columns are tabs, so trays
+   always stay open there. */
+.tray-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; cursor: pointer;
+  text-align: left; font-size: 13px; transition: padding-bottom .5s cubic-bezier(.23, 1, .32, 1);
+}
+.tray-toggle .n { color: var(--label-2); font-weight: 400; opacity: 0; transition: opacity .35s; }
+.tray-toggle .chev { margin-left: auto; width: 12px; height: 12px; color: var(--label-3); transition: transform 1.1s cubic-bezier(.34, 1.56, .64, 1), color .2s; }
+.tray-toggle:hover .chev { color: var(--label); }
+.tray { position: relative; overflow: hidden; }
+.tray > .list { min-height: 0; }
+/* While the drawer moves, the heading's lip casts a soft shadow onto the cards sliding under it. */
+.tray::after {
+  content: ""; position: absolute; inset: 0 0 auto; height: 16px; pointer-events: none; opacity: 0;
+  background: linear-gradient(rgba(0, 0, 0, .5), transparent); transition: opacity .3s;
+}
+.tray.moving::after { opacity: 1; }
+.queue-bar { display: none; }
+@media (min-width: 1100px) {
+  .lane.closed .tray { height: 0; }
+  .lane.closed .tray-toggle { padding-bottom: 12px; transition-delay: 1.35s; }
+  .lane.closed .tray-toggle .n { opacity: 1; }
+  .lane.closed .tray-toggle .chev { transform: rotate(-90deg); }
+  .queue-bar { display: flex; justify-content: flex-end; position: absolute; right: 0; top: -40px; }
+}
+.trays-all {
+  display: flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 6px 12px;
+  background: var(--fill); color: var(--label-2); font-size: 13px; cursor: pointer; transition: color .2s, background .2s;
+}
+.trays-all:hover { color: var(--label); background: color-mix(in srgb, var(--label) 14%, transparent); }
+.trays-all .chev { width: 12px; height: 12px; transition: transform 1.1s cubic-bezier(.34, 1.56, .64, 1); }
+.trays-all[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.lane .sh { display: none; }
+@media (max-width: 1099px) { .lane:not(.active) { display: none; } }
+@media (min-width: 1100px) {
+  .row > .tag { display: block; }
+  .row:has(> .tag) .tag.quiet { display: none; }
+  .seg { display: none; }
+  .lanes { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .lane .sh { display: flex; }
+  .row { padding-left: 12px; }
+  body { padding-inline: 24px; }
+}
+
+/* Done */
+.done-toggle { align-self: center; border: 0; background: transparent; color: var(--blue); font-size: 15px; cursor: pointer; padding: 6px 10px; }
+.done-row .t { color: var(--label-2); text-decoration: line-through; }
+.done-row .undo { border: 0; background: transparent; color: var(--blue); font-size: 15px; cursor: pointer; padding: 4px 8px; }
+
+/* Drag */
+.ghost { position: fixed; z-index: 60; pointer-events: none; box-shadow: var(--lift); border-radius: var(--r); opacity: .97; }
+.placeholder { height: 46px; background: color-mix(in srgb, var(--blue) 10%, var(--surface)); position: relative; }
+body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+
+/* Sheet */
+dialog {
+  border: 0; padding: 0; background: var(--bg); color: var(--label); width: min(560px, 100vw);
+  max-height: min(88dvh, 760px); border-radius: 14px; box-shadow: var(--lift);
+}
+dialog::backdrop { background: var(--scrim); }
+@media (max-width: 600px) {
+  dialog { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+}
+.sheet { display: flex; flex-direction: column; gap: 18px; padding: 8px 16px 22px; }
+.grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--label-3); margin: 0 auto; }
+.sheet-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; }
+.sheet-top .link { border: 0; background: transparent; color: var(--blue); font-size: 17px; cursor: pointer; padding: 6px 0; }
+.sheet-top .link.strong { font-weight: 600; }
+.sheet h2 { font: 700 24px/1.2 var(--font-display); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.sheet .grp-label { font-size: 13px; color: var(--label-2); margin-bottom: 4px; }
+.facts { background: var(--surface); border-radius: var(--r); }
+.fact { padding: 11px 16px; position: relative; }
+.fact + .fact::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: .5px; background: var(--sep); }
+.fact .k { font-size: 13px; color: var(--label-2); }
+.fact .v { font-size: 16px; margin-top: 2px; overflow-wrap: anywhere; }
+.acts { background: var(--surface); border-radius: var(--r); }
+.act {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--blue);
+  padding: 13px 16px; font-size: 17px; cursor: pointer; position: relative;
+}
+.act + .act::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: .5px; background: var(--sep); }
+.act:active { background: var(--fill); }
+.act.red { color: var(--red); }
+.move-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.move-seg button {
+  border: 0; background: var(--surface); border-radius: 999px; padding: 7px 14px; font-size: 15px; cursor: pointer;
+}
+.move-seg button[aria-pressed="true"] { background: var(--blue); color: var(--on-blue); }
+.field { background: var(--surface); border-radius: var(--r); }
+.field label { display: block; padding: 9px 16px 10px; position: relative; font-size: 13px; color: var(--label-2); }
+.field label + label::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: .5px; background: var(--sep); }
+.field input, .field textarea, .field select {
+  display: block; width: 100%; border: 0; background: transparent; font-size: 17px; color: var(--label);
+  padding: 3px 0 0; outline: none; resize: vertical;
+}
+.hint { font-size: 13px; color: var(--label-2); padding: 0 16px; }
+.err { font-size: 14px; color: var(--red); padding: 0 16px; }
+
+.toast {
+  position: fixed; z-index: 40; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 9px 14px; border-radius: var(--r);
+  background: var(--surface); color: var(--label); font-size: 14px; box-shadow: var(--lift);
+}
+.now-block .group { box-shadow: 0 18px 44px rgba(0, 0, 0, .5); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<canvas id="road" aria-hidden="true"></canvas>
+<canvas id="sparks" aria-hidden="true"></canvas>
+
+<div class="wrap">
+  <header class="bar">
+    <div>
+      <h1 id="title">Task board</h1>
+      <p class="sub" id="status"></p>
+    </div>
+    <button class="plus board-only" id="add" type="button" aria-label="Add a card">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2v14M2 9h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+
+  <section class="now-block board-only" aria-label="Now">
+    <div class="group"><p class="sh">Now</p><div class="list" id="now-list" data-col="now"><p class="empty">Loading your cards…</p></div></div>
+  </section>
+
+  <section class="queue board-only" aria-label="Queue">
+    <div class="queue-bar"><button class="trays-all" id="trays-all" type="button" aria-expanded="true"><span>Close all</span></button></div>
+    <div class="seg" id="seg" role="tablist"></div>
+    <div class="lanes" id="lanes"></div>
+  </section>
+
+  <button class="done-toggle board-only" id="done-toggle" type="button" hidden></button>
+  <section class="board-only" id="done-section" hidden>
+    <div class="group"><p class="sh">Done</p><div class="list" id="done-list" data-col="done"></div></div>
+  </section>
+</div>
+
+<dialog id="sheet" aria-label="Card"><div class="sheet" id="sheet-body"></div></dialog>
+<p class="toast" id="toast" role="status" hidden></p>
+
+<script>
+(() => {
+  const NOW_MAX = 3;
+  const LANES = [
+    { id: "next", name: "Next" },
+    { id: "waiting", name: "Waiting" },
+    { id: "dated", name: "Dated" },
+    { id: "someday", name: "Someday" },
+  ];
+  const ALL = [{ id: "now", name: "Now" }, ...LANES];
+  const ICON_CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.4l3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_CHEVRON = '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_GRIP = '<svg viewBox="0 0 18 12" aria-hidden="true"><path d="M1 1.5h16M1 6h16M1 10.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+  let db = null, cards = new Map(), state = "loading", canWrite = true;
+  let tab = "next", showDone = false, pending = false;
+  try { const t = localStorage.getItem("plb-tab"); if (LANES.some(l => l.id === t)) tab = t; } catch {}
+  const closed = new Set();
+  const desk = matchMedia("(min-width: 1100px)");
+  try { JSON.parse(localStorage.getItem("plb-closed") || "[]").forEach(id => { if (LANES.some(l => l.id === id)) closed.add(id); }); } catch {}
+  const queue = {};
+  // Saving and connection state. `stored` is the board as last received; `outbox` is every change not yet confirmed.
+  const SLOW_SAVE = 8000;
+  // Errors that trying again can't fix. Anything else, including an unknown code, counts as temporary.
+  const FINAL = new Set(["invalid_argument", "transform_error", "quota_exceeded", "revoked", "not_granted", "capability_disabled", "capability_removed"]);
+  const outbox = [], waiters = new Set();
+  let stored = new Map(), problem = "", offline = false, listenTries = 0, slowLoad = 0;
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  // ---------- data ----------
+  const num = v => (typeof v === "number" && isFinite(v) ? v : 1e9);
+  const inCol = col => [...cards.values()].filter(c => (c.column || "someday") === col);
+  const sorted = col => col === "done"
+    ? inCol("done").sort((a, b) => String(b.doneAt || "").localeCompare(String(a.doneAt || "")))
+    : inCol(col).sort((a, b) => num(a.order) - num(b.order) || a.id.localeCompare(b.id));
+  function orderAt(col, idx, exclude) {
+    const l = sorted(col).filter(c => c.id !== exclude);
+    const a = l[idx - 1], b = l[idx];
+    if (a && b) return (num(a.order) + num(b.order)) / 2;
+    if (a) return num(a.order) + 1;
+    if (b) return num(b.order) - 1;
+    return 1;
+  }
+  const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  function days(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); if (!m) return null;
+    const d = new Date(+m[1], +m[2] - 1, +m[3]), n = new Date(); n.setHours(0, 0, 0, 0);
+    return Math.round((d - n) / 864e5);
+  }
+  function dateText(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); if (!m) return { text: iso || "", late: false };
+    const f = new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    const d = days(iso);
+    if (d < 0) return { text: f + " · overdue", late: true };
+    if (d === 0) return { text: "Today", late: true };
+    return { text: "By " + f + (d <= 30 ? " · " + d + (d === 1 ? " day" : " days") : ""), late: false };
+  }
+
+  // ---------- writes ----------
+  // Every change goes through send(): one at a time per card, in order. A temporary failure waits and tries again,
+  // with longer pauses each time, and straight away when the connection returns or the page comes back into view.
+  // The page only speaks up if a change stays unsaved for a while.
+  function write(id, changes) {
+    const c = cards.get(id); if (!c) return;
+    const body = { ...changes, updatedAt: new Date().toISOString() };
+    cards.set(id, { ...c, ...body });
+    send(id, "update", body);
+  }
+  function create(id, body) {
+    cards.set(id, { id, ...body });
+    send(id, "set", body);
+  }
+  function remove(id) {
+    cards.delete(id);
+    send(id, "delete");
+  }
+  function send(id, kind, body) {
+    if (!db) return;
+    const job = { id, kind, body, tries: 0, at: Date.now() };
+    outbox.push(job);
+    setTimeout(showNote, SLOW_SAVE + 50);
+    queue[id] = (queue[id] || Promise.resolve()).then(() => deliver(job));
+  }
+  async function deliver(job) {
+    const ref = db.collection("cards").doc(job.id);
+    let gaveUp = false;
+    for (;;) {
+      try {
+        await (job.kind === "set" ? ref.set(job.body) : job.kind === "update" ? ref.update(job.body) : ref.delete());
+        problem = "";
+        break;
+      } catch (e) {
+        const code = e && e.code;
+        if (FINAL.has(code)) { await giveUp(job, code, ref); gaveUp = true; break; }
+        job.tries++;
+        showNote();
+        await pause(backoff(job.tries));
+      }
+    }
+    outbox.splice(outbox.indexOf(job), 1);
+    if (gaveUp && state === "ready") { replay(); render(); }
+    showNote();
+  }
+  async function giveUp(job, code, ref) {
+    if (code === "quota_exceeded") { problem = "The board is full. Delete some done cards."; return; }
+    // An edit to a card deleted on another device also lands here. That isn't a problem with this view.
+    if (code === "invalid_argument" && job.kind === "update") {
+      const snap = await ref.get().catch(() => null);
+      if (snap && !snap.exists) return;
+    }
+    canWrite = false;
+    problem = "This view can't change cards";
+  }
+  // Rebuild the screen from the board as stored, with changes still waiting to save laid on top.
+  function replay() {
+    const next = new Map(stored);
+    for (const j of outbox) {
+      if (j.kind === "delete") next.delete(j.id);
+      else if (j.kind === "set") next.set(j.id, { id: j.id, ...j.body });
+      else if (next.has(j.id)) next.set(j.id, { ...next.get(j.id), ...j.body });
+    }
+    cards = next;
+  }
+  const backoff = n => Math.min(30000, 1000 * 2 ** (n - 1)) * (.5 + Math.random() * .5);
+  function pause(ms) {
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(t); waiters.delete(done); resolve(); };
+      const t = setTimeout(done, ms);
+      waiters.add(done);
+    });
+  }
+  const retryNow = () => [...waiters].forEach(w => w());
+  addEventListener("online", retryNow);
+  addEventListener("pageshow", retryNow);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) retryNow(); });
+  function showNote() {
+    const stuck = outbox.some(j => j.tries >= 2 || Date.now() - j.at >= SLOW_SAVE);
+    status(problem
+      || (stuck ? "Not saved yet. Still trying, so keep this page open."
+      : offline && state === "ready" ? "Can't reach the board right now, so this may be out of date. Still trying." : ""));
+  }
+  // Keep Now at most NOW_MAX: overflow goes back to the top of Next.
+  function capNow(keepId) {
+    const now = sorted("now");
+    while (now.length > NOW_MAX) {
+      const out = [...now].reverse().find(c => c.id !== keepId);
+      now.splice(now.indexOf(out), 1);
+      write(out.id, { column: "next", order: orderAt("next", 0, out.id) });
+    }
+  }
+  // After a Now card leaves (done or waiting), the top Next card moves up.
+  function refillNow() {
+    while (inCol("now").length < NOW_MAX) {
+      const top = sorted("next")[0]; if (!top) break;
+      write(top.id, { column: "now", order: orderAt("now", inCol("now").length, top.id) });
+    }
+  }
+  function moveTo(id, col, idx) {
+    const c = cards.get(id); if (!c) return;
+    if (col === "done") return markDone(id);
+    const i = idx == null ? sorted(col).filter(x => x.id !== id).length : idx;
+    write(id, { column: col, order: orderAt(col, i, id) });
+    if (col === "now") capNow(id);
+    render();
+  }
+  function markDone(id) {
+    const c = cards.get(id); if (!c || c.column === "done") return;
+    const wasNow = c.column === "now";
+    undoStack.push({ id, order: c.order });
+    write(id, { column: "done", prevColumn: c.column || "next", doneAt: today() });
+    if (wasNow) refillNow();
+    render();
+  }
+  function undoDone(id) {
+    const c = cards.get(id); if (!c) return;
+    const col = c.prevColumn && c.prevColumn !== "done" ? c.prevColumn : "next";
+    write(id, { column: col, doneAt: null, order: orderAt(col, 0, id) });
+    if (col === "now") capNow(id);
+    render();
+  }
+  function setWaiting(id, trigger) {
+    const c = cards.get(id); if (!c) return;
+    const wasNow = c.column === "now";
+    write(id, { column: "waiting", trigger, order: orderAt("waiting", sorted("waiting").filter(x => x.id !== id).length, id) });
+    if (wasNow) refillNow();
+    render();
+  }
+  async function split(id, steps) {
+    const c = cards.get(id); if (!c || !steps.length) return;
+    const group = c.group || c.title;
+    const col = c.column === "done" ? "next" : c.column;
+    const base = num(c.order);
+    const list = sorted(col);
+    const after = list[list.findIndex(x => x.id === c.id) + 1];
+    const stamp = new Date().toISOString();
+    const made = [];
+    steps.forEach((title, i) => {
+      let column = col, order;
+      if (col === "now" && i > 0) {
+        column = "next";
+        const first = sorted("next")[0];
+        order = (first ? num(first.order) : 1) - (steps.length - i);
+      } else if (col === "now") {
+        order = base;
+      } else {
+        const top = after ? num(after.order) : base + steps.length;
+        order = base + (top - base) * i / steps.length;
+      }
+      const sid = slug(title) + "-" + Math.random().toString(36).slice(2, 6);
+      const body = { title, group, column, order, createdAt: stamp, updatedAt: stamp };
+      if (column === "waiting" && c.trigger) body.trigger = c.trigger;
+      if (column === "dated" && c.date) body.date = c.date;
+      made.push([sid, body]);
+    });
+    await remove(id);
+    for (const [sid, body] of made) await create(sid, body);
+    render();
+  }
+  const slug = t => (t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "card");
+
+  // ---------- render ----------
+  const status = t => { $("status").textContent = t; };
+  function meta(c) {
+    const m = el("p", "m");
+    const bits = [];
+    if (c.column === "waiting" && c.trigger) bits.push(el("span", "trigger", "When " + lc(c.trigger)));
+    if (c.column === "dated" && c.date) { const d = dateText(c.date); bits.push(el("span", "date" + (d.late ? " late" : ""), d.text)); }
+    if (!bits.length) return null;
+    bits.forEach((b, i) => { if (i) m.append(document.createTextNode(" · ")); m.append(b); });
+    return m;
+  }
+  const lc = s => s ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+  function tag(group) {
+    const t = el("span", "tag", group);
+    t.title = group;
+    return t;
+  }
+
+  function row(c, big) {
+    const r = el("div", "row" + (big ? " start" : ""));
+    r.dataset.id = c.id;
+    r.tabIndex = 0;
+    r.setAttribute("role", "button");
+    r.setAttribute("aria-label", c.title + ", open details");
+    const chk = el("button", "check");
+    chk.type = "button";
+    chk.innerHTML = ICON_CHECK;
+    chk.setAttribute("aria-label", "Mark done: " + c.title);
+    chk.onclick = e => {
+      e.stopPropagation();
+      if (!canWrite) return;
+      r.classList.add("ticked");
+      burst(chk);
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTimeout(() => markDone(c.id), reduce ? 0 : 850);
+    };
+    const text = el("div", "text");
+    text.append(el("p", "t", c.title || "Untitled"));
+    if (c.column === "now" && c.firstStep) text.append(el("p", "first", c.firstStep));
+    const m = meta(c); if (m) text.append(m);
+    if (c.group) { const q = tag(c.group); q.classList.add("quiet"); text.append(q); }
+    r.append(chk, text);
+    if (c.group && c.column === "now") r.append(tag(c.group));
+    if (canWrite) {
+      const h = el("button", "handle");
+      h.type = "button";
+      h.innerHTML = ICON_GRIP;
+      h.setAttribute("aria-label", "Drag to move " + c.title);
+      h.onclick = e => e.stopPropagation();
+      r.append(h);
+    }
+    r.onclick = () => openSheet(c.id);
+    r.onkeydown = e => { if (e.key === "Enter" && e.target === r) openSheet(c.id); };
+    return r;
+  }
+
+  function render() { renderBoard(); }
+  function renderBoard() {
+    if (drag && drag.on) { pending = true; return; }
+    const nowList = $("now-list");
+    nowList.replaceChildren();
+    if (state !== "ready") {
+      const msg = state === "nodb" ? "Open this board on claude.ai, signed in, to see your cards."
+        : state === "error" ? "Your cards didn't load. Reload the page."
+        : offline ? "Can't reach your cards yet. Still trying." : "Loading your cards…";
+      nowList.append(el("p", "empty", msg));
+      $("seg").replaceChildren(); $("lanes").replaceChildren();
+      $("done-toggle").hidden = true; $("done-section").hidden = true;
+      return;
+    }
+    const now = sorted("now");
+    if (!now.length) nowList.append(el("p", "empty", "Nothing in Now. Add a card to Next and it moves up here."));
+    now.forEach((c, i) => nowList.append(row(c, i === 0)));
+
+    const seg = $("seg");
+    seg.replaceChildren();
+    LANES.forEach(l => {
+      const b = el("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.dataset.col = l.id;
+      b.setAttribute("aria-selected", String(tab === l.id));
+      b.append(document.createTextNode(l.name), el("span", "n", String(inCol(l.id).length)));
+      b.onclick = () => { tab = l.id; try { localStorage.setItem("plb-tab", tab); } catch {} render(); };
+      seg.append(b);
+    });
+
+    const lanes = $("lanes");
+    lanes.replaceChildren();
+    LANES.forEach(l => {
+      const shut = closed.has(l.id);
+      const lane = el("section", "lane" + (tab === l.id ? " active" : "") + (shut ? " closed" : ""));
+      lane.dataset.lane = l.id;
+      const g = el("div", "group");
+      const items = sorted(l.id);
+      const head = el("button", "sh tray-toggle");
+      head.type = "button";
+      head.setAttribute("aria-expanded", String(!shut));
+      head.setAttribute("aria-label", l.name + ", " + items.length + (items.length === 1 ? " card" : " cards"));
+      head.append(el("span", null, l.name), el("span", "n", String(items.length)));
+      head.insertAdjacentHTML("beforeend", ICON_CHEVRON);
+      head.onclick = () => toggleTray(l.id);
+      const tray = el("div", "tray");
+      const list = el("div", "list");
+      list.dataset.col = l.id;
+      if (!items.length) list.append(el("p", "empty", l.id === "next" ? "Queue is empty." : "Nothing here."));
+      items.forEach(c => list.append(row(c, false)));
+      tray.append(list);
+      tray.inert = shut && desk.matches;
+      g.append(head, tray);
+      lane.append(g);
+      lanes.append(lane);
+    });
+
+    syncTraysAll();
+    const done = sorted("done");
+    const t = $("done-toggle");
+    t.hidden = !done.length;
+    t.textContent = showDone ? "Hide done" : "Show done (" + done.length + ")";
+    $("done-section").hidden = !showDone || !done.length;
+    const dl = $("done-list");
+    dl.replaceChildren();
+    if (showDone) done.forEach(c => {
+      const r = el("div", "row done-row");
+      r.append(el("div", "text"));
+      r.firstChild.append(el("p", "t", c.title));
+      if (c.doneAt) r.firstChild.append(el("p", "m", c.doneAt));
+      if (canWrite) {
+        const u = el("button", "undo", "Undo");
+        u.type = "button";
+        u.setAttribute("aria-label", "Undo done: " + c.title);
+        u.onclick = e => { e.stopPropagation(); undoDone(c.id); };
+        r.append(u);
+      }
+      r.onclick = () => openSheet(c.id);
+      dl.append(r);
+    });
+  }
+  $("done-toggle").onclick = () => { showDone = !showDone; render(); };
+
+  // ---------- drag (pointer events, mouse and touch) ----------
+  let drag = null;
+  document.addEventListener("pointerdown", e => {
+    if (!canWrite || e.button !== 0) return;
+    const h = e.target.closest(".handle");
+    const r = e.target.closest(".row");
+    if (!r || r.classList.contains("done-row") || r.classList.contains("ghost")) return;
+    if (!h && (e.pointerType !== "mouse" || e.target.closest(".check"))) return;
+    drag = { id: r.dataset.id, row: r, x0: e.clientX, y0: e.clientY, on: false, pid: e.pointerId, mouseBody: !h };
+    if (h) e.preventDefault();
+  });
+  document.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (!drag.on) { if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 7) return; begin(e); }
+    e.preventDefault();
+    drag.x = e.clientX; drag.y = e.clientY;
+    drag.ghost.style.left = drag.x - drag.dx + "px";
+    drag.ghost.style.top = drag.y - drag.dy + "px";
+    place();
+  }, { passive: false });
+  document.addEventListener("pointerup", e => { if (drag && e.pointerId === drag.pid) finish(true); });
+  document.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.pid) finish(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && drag && drag.on) finish(false); });
+  document.addEventListener("click", e => { if (drag && drag.suppress) { e.stopPropagation(); e.preventDefault(); drag = null; } }, true);
+
+  function begin(e) {
+    const r = drag.row.getBoundingClientRect();
+    drag.on = true; drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
+    const g = drag.row.cloneNode(true);
+    g.classList.add("ghost");
+    g.style.width = r.width + "px";
+    document.body.append(g);
+    drag.ghost = g;
+    drag.ph = el("div", "placeholder");
+    drag.ph.style.height = r.height + "px";
+    drag.row.after(drag.ph);
+    drag.row.hidden = true;
+    document.body.classList.add("dragging");
+    drag.x = e.clientX; drag.y = e.clientY;
+    const tick = () => {
+      if (!drag || !drag.on) return;
+      const edge = 70;
+      if (drag.y < edge) scrollBy(0, -Math.ceil((edge - drag.y) / 5));
+      else if (drag.y > innerHeight - edge) scrollBy(0, Math.ceil((drag.y - innerHeight + edge) / 5));
+      place();
+      drag.raf = requestAnimationFrame(tick);
+    };
+    drag.raf = requestAnimationFrame(tick);
+  }
+  function place() {
+    const under = document.elementFromPoint(drag.x, drag.y);
+    document.querySelectorAll(".seg .drop-hint").forEach(b => b.classList.remove("drop-hint"));
+    const tabBtn = under && under.closest(".seg button");
+    if (tabBtn) { tabBtn.classList.add("drop-hint"); drag.tab = tabBtn.dataset.col; return; }
+    drag.tab = null;
+    const area = under && under.closest(".lane, section");
+    const list = under && (under.closest(".list") || (area && area.querySelector(".list")));
+    if (!list || list.dataset.col === "done") return;
+    const items = [...list.querySelectorAll(".row")].filter(n => n !== drag.row);
+    let before = null;
+    for (const n of items) { const b = n.getBoundingClientRect(); if (drag.y < b.top + b.height / 2) { before = n; break; } }
+    list.querySelectorAll(".empty").forEach(n => n.hidden = true);
+    if (before) { if (drag.ph.nextSibling !== before) list.insertBefore(drag.ph, before); }
+    else if (drag.ph.parentNode !== list || drag.ph.nextSibling) list.append(drag.ph);
+  }
+  function finish(commit) {
+    const d = drag;
+    if (!d || !d.on) { drag = null; return; }
+    cancelAnimationFrame(d.raf);
+    document.body.classList.remove("dragging");
+    d.ghost.remove();
+    document.querySelectorAll(".seg .drop-hint").forEach(b => b.classList.remove("drop-hint"));
+    const list = d.ph.parentNode;
+    let col = null, idx = 0;
+    if (list && list.dataset && list.dataset.col) {
+      col = list.dataset.col;
+      for (const n of list.children) { if (n === d.ph) break; if (n.classList.contains("row") && n !== d.row) idx++; }
+    }
+    d.ph.remove();
+    d.row.hidden = false;
+    drag = d.mouseBody ? { suppress: true } : null;
+    setTimeout(() => { if (drag && drag.suppress) drag = null; }, 0);
+    pending = false;
+    if (commit && d.tab) { moveTo(d.id, d.tab, null); return; }
+    if (commit && col) { moveTo(d.id, col, idx); return; }
+    render();
+  }
+
+  // ---------- sheet ----------
+  const sheet = $("sheet");
+  const body = $("sheet-body");
+  const openDlg = () => { if (sheet.open) return; sheet.showModal ? sheet.showModal() : sheet.setAttribute("open", ""); };
+  const closeDlg = () => { sheet.close ? sheet.close() : sheet.removeAttribute("open"); };
+  sheet.addEventListener("click", e => { if (e.target === sheet) closeDlg(); });
+
+  function top(leftText, leftFn, rightText, rightFn) {
+    const t = el("div", "sheet-top");
+    const l = el("button", "link", leftText); l.type = "button"; l.onclick = leftFn;
+    t.append(l);
+    if (rightText) { const r = el("button", "link strong", rightText); r.type = "button"; r.onclick = rightFn; t.append(r); }
+    else t.append(el("span"));
+    return t;
+  }
+  function fact(k, v) { const f = el("div", "fact"); f.append(el("p", "k", k), el("p", "v", v)); return f; }
+  function act(text, fn, red) { const b = el("button", "act" + (red ? " red" : ""), text); b.type = "button"; b.onclick = fn; return b; }
+
+  function openSheet(id) {
+    const c = cards.get(id); if (!c) return;
+    body.replaceChildren(el("div", "grabber"), top("Close", closeDlg));
+    const head = el("div");
+    if (c.group) head.append(tag(c.group));
+    head.append(el("h2", null, c.title));
+    body.append(head);
+    const facts = el("div", "facts");
+    if (c.firstStep) facts.append(fact("First step", c.firstStep));
+    if (c.doneWhen) facts.append(fact("Done when", c.doneWhen));
+    if (c.why) facts.append(fact("Why", c.why));
+    if (c.trigger && c.column === "waiting") facts.append(fact("Waiting for", c.trigger));
+    if (c.date && c.column === "dated") facts.append(fact("Date", dateText(c.date).text));
+    if (c.ref) facts.append(fact("See", c.ref));
+    if (c.doneAt) facts.append(fact("Done", c.doneAt));
+    if (facts.children.length) body.append(facts);
+    if (canWrite) {
+      if (c.column !== "done") {
+        const mv = el("div", "move-seg");
+        ALL.forEach(col => {
+          const b = el("button", null, col.name);
+          b.type = "button";
+          b.setAttribute("aria-pressed", String(c.column === col.id));
+          b.onclick = () => {
+            if (c.column === col.id) return;
+            if (col.id === "dated" && !c.date) return editView(id, "dated");
+            if (col.id === "waiting" && !c.trigger) return waitView(id);
+            moveTo(id, col.id, col.id === "now" ? inCol("now").length : null);
+            openSheet(id);
+          };
+          mv.append(b);
+        });
+        body.append(mv);
+      }
+      const acts = el("div", "acts");
+      if (c.column !== "done") acts.append(act("Mark done", () => { closeDlg(); markDone(id); }));
+      else acts.append(act("Undo done", () => { closeDlg(); undoDone(id); }));
+      if (c.column !== "done" && c.column !== "waiting") acts.append(act("Waiting on something…", () => waitView(id)));
+      acts.append(act("Split into steps…", () => splitView(id)), act("Edit", () => editView(id)));
+      body.append(acts);
+      const del = el("div", "acts");
+      const d = act("Delete card", () => {
+        if (d.dataset.armed) { closeDlg(); remove(id); render(); return; }
+        d.dataset.armed = "1"; d.textContent = "Tap again to delete";
+      }, true);
+      del.append(d);
+      body.append(del);
+    }
+    openDlg();
+  }
+
+  function waitView(id) {
+    const c = cards.get(id);
+    const f = el("div", "field");
+    const lab = el("label", null, "Waiting for");
+    const inp = el("input"); inp.id = "w-trigger"; inp.value = c.trigger || ""; inp.placeholder = "Richard replies";
+    lab.append(inp); f.append(lab);
+    const err = el("p", "err"); err.hidden = true;
+    body.replaceChildren(el("div", "grabber"), top("Cancel", () => openSheet(id), "Save", save), el("h2", null, c.title), f,
+      el("p", "hint", c.column === "now" ? "It moves to Waiting and the next card comes up." : "It moves to Waiting."), err);
+    function save() {
+      const v = inp.value.trim();
+      if (!v) { err.textContent = "Say what it's waiting for."; err.hidden = false; return; }
+      closeDlg(); setWaiting(id, v);
+    }
+    openDlg(); inp.focus();
+  }
+
+  function splitView(id) {
+    const c = cards.get(id);
+    const f = el("div", "field");
+    const lab = el("label", null, "One step per line");
+    const ta = el("textarea"); ta.id = "s-steps"; ta.rows = 6;
+    lab.append(ta); f.append(lab);
+    const err = el("p", "err"); err.hidden = true;
+    body.replaceChildren(el("div", "grabber"), top("Cancel", () => openSheet(id), "Split", go), el("h2", null, c.title), f,
+      el("p", "hint", "Each step becomes its own card, in order, in the category “" + (c.group || c.title) + "”. This card is replaced."), err);
+    async function go() {
+      const steps = ta.value.split("\n").map(s => s.trim()).filter(Boolean);
+      if (steps.length < 2) { err.textContent = "Add at least two steps."; err.hidden = false; return; }
+      closeDlg(); await split(id, steps);
+    }
+    openDlg(); ta.focus();
+  }
+
+  function editView(id, forceCol) {
+    const c = id ? cards.get(id) : { column: "next" };
+    const col0 = forceCol || (c.column === "done" ? (c.prevColumn || "next") : c.column);
+    const f = el("div", "field");
+    const mk = (label, key, tag, val) => {
+      const l = el("label", null, label);
+      const i = el(tag || "input"); i.id = "e-" + key; i.value = val || "";
+      if (tag === "textarea") i.rows = 2;
+      l.append(i); f.append(l); return [l, i];
+    };
+    const [, title] = mk("Title", "title", "input", c.title);
+    const [, why] = mk("Why", "why", "input", c.why);
+    const [, doneWhen] = mk("Done when", "doneWhen", "textarea", c.doneWhen);
+    const [, first] = mk("First step", "firstStep", "input", c.firstStep);
+    const [, group] = mk("Category", "group", "input", c.group);
+    const colL = el("label", null, "List");
+    const colS = el("select"); colS.id = "e-column";
+    ALL.forEach(x => colS.append(new Option(x.name, x.id)));
+    colS.value = col0; colL.append(colS); f.append(colL);
+    const [trigL, trig] = mk("Waiting for", "trigger", "input", c.trigger);
+    const [dateL, date] = mk("Date", "date", "input", c.date); date.type = "date";
+    const [, ref] = mk("See", "ref", "input", c.ref);
+    const sync = () => { trigL.hidden = colS.value !== "waiting"; dateL.hidden = colS.value !== "dated"; };
+    colS.onchange = sync; sync();
+    const err = el("p", "err"); err.hidden = true;
+    body.replaceChildren(el("div", "grabber"), top("Cancel", () => id ? openSheet(id) : closeDlg(), id ? "Save" : "Add", save),
+      el("h2", null, id ? "Edit card" : "New card"), f, err);
+    async function save() {
+      const t = title.value.trim(), col = colS.value;
+      const bad = !t ? "Give the card a title." : col === "dated" && !date.value ? "Dated cards need a date." : col === "waiting" && !trig.value.trim() ? "Say what it's waiting for." : "";
+      if (bad) { err.textContent = bad; err.hidden = false; return; }
+      const fields = { title: t, why: why.value.trim(), doneWhen: doneWhen.value.trim(), firstStep: first.value.trim(),
+        group: group.value.trim(), trigger: trig.value.trim(), date: date.value, ref: ref.value.trim() };
+      closeDlg();
+      if (id) {
+        const wasNow = c.column === "now";
+        // Send only the fields this form changed, so a save never reverts
+        // someone else's edit to a field left untouched here.
+        const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => v !== String(c[k] ?? "").trim()));
+        if (Object.keys(changed).length) write(id, changed);
+        if (c.column !== col) {
+          write(id, { column: col, order: orderAt(col, sorted(col).filter(x => x.id !== id).length, id), doneAt: null });
+          if (col === "now") capNow(id);
+          if (wasNow) refillNow();
+        }
+        render();
+      } else {
+        const stamp = new Date().toISOString();
+        const nid = slug(t) + "-" + Math.random().toString(36).slice(2, 6);
+        await create(nid, { ...fields, column: col, order: orderAt(col, sorted(col).length, null), createdAt: stamp, updatedAt: stamp });
+        if (col === "now") capNow(nid);
+        render();
+      }
+    }
+    openDlg(); title.focus();
+  }
+  $("add").onclick = () => { if (canWrite) editView(null); };
+
+  // ---------- undo ----------
+  // Cards ticked since the page opened, newest last. Command-Z (Ctrl-Z on Windows) steps back
+  // through them and returns each card to its old place. Text boxes keep their own undo.
+  const undoStack = [];
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $("toast");
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  }
+  function undoLastTick() {
+    while (undoStack.length) {
+      const { id, order } = undoStack.pop();
+      const c = cards.get(id);
+      if (!c || c.column !== "done") continue; // already undone or deleted some other way
+      undoDone(id);
+      if (typeof order === "number") { write(id, { order }); render(); }
+      toast("Back on the board: " + c.title);
+      return;
+    }
+    toast("Nothing to undo.");
+  }
+  document.addEventListener("keydown", e => {
+    if (e.repeat || e.shiftKey || e.altKey || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+    if (!canWrite || sheet.open || e.target.closest("input, textarea, select")) return;
+    e.preventDefault();
+    undoLastTick();
+  });
+
+  // ---------- trays ----------
+  // Each step: [time 0-1, how open 0-1, easing into the next step].
+  // Soft-close: speeds up, the damper catches it just short of shut, a near-pause, then it eases home.
+  const SOFT_CLOSE = [[0, 1, "cubic-bezier(.55, 0, .9, .55)"], [.34, .24, "cubic-bezier(.1, .75, .3, 1)"], [.68, .15, "cubic-bezier(.5, 0, .3, 1)"], [1, 0]];
+  // Pull open: brisk start, a long glide, a hair past the end, then it settles back.
+  const PULL_OPEN = [[0, 0, "cubic-bezier(.25, .8, .35, 1)"], [.72, 1.025, "ease-in-out"], [1, 1]];
+  function slideTray(lane, open) {
+    const tray = lane.querySelector(".tray"), list = tray.firstElementChild;
+    const full = list.scrollHeight, now = tray.getBoundingClientRect().height;
+    [...tray.getAnimations(), ...list.getAnimations()].forEach(a => a.cancel());
+    if (calm.matches || !desk.matches || !full) return;
+    const from = Math.min(now / full, 1);
+    const at = f => open ? from + f * (1 - from) : f * from;
+    const plan = open ? PULL_OPEN : SOFT_CLOSE, duration = open ? 1400 : 1900;
+    const steps = fn => plan.map(([offset, f, easing]) => ({ offset, easing: easing || "linear", ...fn(at(f)) }));
+    tray.classList.add("moving");
+    const run = tray.animate(steps(f => ({ height: f * full + "px" })), { duration });
+    list.animate(steps(f => ({ transform: "translateY(" + (f - 1) * full + "px)" })), { duration });
+    run.finished.then(() => {
+      tray.classList.remove("moving");
+      if (!open) lane.querySelector(".group").animate(
+        [{ transform: "translateY(0)" }, { transform: "translateY(2.5px)", offset: .3 }, { transform: "translateY(0)" }],
+        { duration: 460, easing: "ease-out" });
+    }, () => {});
+  }
+  function setTray(id, open) {
+    if (open) closed.delete(id); else closed.add(id);
+    const lane = document.querySelector('.lane[data-lane="' + id + '"]');
+    if (!lane) return;
+    slideTray(lane, open);
+    lane.classList.toggle("closed", !open);
+    lane.querySelector(".tray-toggle").setAttribute("aria-expanded", String(open));
+    lane.querySelector(".tray").inert = !open && desk.matches;
+  }
+  function saveTrays() {
+    try { localStorage.setItem("plb-closed", JSON.stringify([...closed])); } catch {}
+    syncTraysAll();
+  }
+  function syncTraysAll() {
+    const all = $("trays-all"), shut = closed.size === LANES.length;
+    all.setAttribute("aria-expanded", String(!shut));
+    all.replaceChildren(el("span", null, shut ? "Open all" : "Close all"));
+    all.insertAdjacentHTML("beforeend", ICON_CHEVRON);
+  }
+  function toggleTray(id) {
+    setTray(id, closed.has(id));
+    saveTrays();
+  }
+  // Close all if anything is open, otherwise open all; the drawers follow one another left to right.
+  $("trays-all").onclick = () => {
+    const open = closed.size === LANES.length;
+    LANES.forEach((l, i) => setTimeout(() => { setTray(l.id, open); if (i === LANES.length - 1) saveTrays(); }, i * 200));
+  };
+  desk.addEventListener("change", () => render());
+
+  // ---------- road and sparks ----------
+  // Road: ordered dithering as described in Surma's "Ditherpunk"; the 8x8 Bayer table is from Paper Shaders
+  // (paper-design/shaders, Apache-2.0). The road follows the method of the one on sadok.mx (a dithered perspective
+  // ground plane with toned stripes and bars) but is original code: that site has no licence, so none of it is copied.
+  // ROAD_RIBBON is the earlier flat ribbon. To go back to it, set ROAD_SHADER to ROAD_RIBBON.
+  // Tick burst: the physics is canvas-confetti by Kiril Vatev (catdad/canvas-confetti, ISC), loaded from jsDelivr.
+  // The pieces themselves are drawn here: rough, grainy flecks and soft dust in the road's colours.
+  const ROAD_RIBBON = `#version 300 es
+precision highp float;
+uniform vec2 R; uniform float T;
+out vec4 O;
+const int B[64]=int[64](0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,
+ 3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21);
+const vec3 P[6]=vec3[6](vec3(.878,.451,.435),vec3(.910,.647,.353),vec3(.847,.812,.416),vec3(.435,.749,.561),vec3(.373,.561,.878),vec3(.604,.435,.847));
+float bay(vec2 c){return (float(B[int(mod(c.y,8.))*8+int(mod(c.x,8.))])+.5)/64.;}
+float h21(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+void main(){
+ vec2 c=floor(gl_FragCoord.xy);
+ float x=(c.x+.5)/R.x,y=1.-(c.y+.5)/R.y,a=R.x/R.y;
+ float d1=bay(c),d2=bay(c+vec2(3.,5.));
+ float drift=.012*sin(T*.05);
+ float yc=.46+.20*sin(x*5.4-1.2+drift)+.22*x;
+ float sl=(.20*5.4*cos(x*5.4-1.2+drift)+.22)/a;
+ float hw=mix(.012,.25,pow(x,2.3));
+ float v=(y-yc)/hw*inversesqrt(1.+sl*sl*.6);
+ float m=1.-smoothstep(.72,1.02,abs(v));
+ float along=smoothstep(.0,.2,x);
+ float low=1.-smoothstep(.70,1.,y);
+ float run=.66+.12*sin(x*38.-T*.55+v*1.5);
+ float dens=m*along*low*run;
+ vec4 o=vec4(0.);
+ if(dens>d2&&abs(v)<1.05){
+  float s=clamp(v*.5+.5,0.,.999)*5.;float i=floor(s);
+  int k=int(i)+(fract(s)>d1?1:0);
+  o=vec4(P[k]*.8,.8);
+ }else{
+  float st=h21(c);
+  if(st>.9982){float tw=.35+.3*sin(T*.4+st*80.);float f=(1.-y)*tw;o=vec4(vec3(.8,.8,.76)*f,f);}
+ }
+ O=o;
+}`;
+  const ROAD_PERSPECTIVE = `#version 300 es
+precision highp float;
+uniform vec2 R; uniform float T;
+out vec4 O;
+const int B[64]=int[64](0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,
+ 3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21);
+// Six muted hues, three tones each (dark, mid, light).
+const vec3 TONES[18]=vec3[18](
+ vec3(.33,.22,.21),vec3(.47,.33,.29),vec3(.68,.53,.48),
+ vec3(.33,.31,.24),vec3(.45,.43,.33),vec3(.60,.58,.48),
+ vec3(.25,.30,.23),vec3(.34,.41,.32),vec3(.50,.60,.51),
+ vec3(.22,.29,.32),vec3(.31,.40,.44),vec3(.50,.60,.65),
+ vec3(.21,.23,.39),vec3(.31,.34,.55),vec3(.50,.54,.76),
+ vec3(.24,.20,.31),vec3(.36,.29,.47),vec3(.56,.48,.72));
+const float LEG=1.74;      // ground distance between corners
+float cellMask(vec2 c){return (float(B[int(mod(c.y,8.))*8+int(mod(c.x,8.))])+.5)/64.;}
+float rnd(vec2 p){p=fract(p*vec2(.1031,.1130));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+// Straights joined by rounded corners. On a flat ground plane a straight stays a straight line on screen.
+float tri(float s){return asin(.97*sin(s))/1.33;}
+// Two loops of different lengths, so the corners keep changing and don't settle into a repeat.
+float track(float s){return (tri(s)+.4*tri(s*.61+1.7))/1.4;}
+vec4 star(vec2 c,float fade){
+ float h=rnd(c);
+ if(h<.9986)return vec4(0.);
+ float blink=.5+.5*sin(T*(.5+rnd(c+7.))+h*90.);
+ float a=(h>.9996?.8:.3)*(.45+.55*blink)*fade;
+ return vec4(vec3(.86,.86,.80)*a,a);
+}
+void main(){
+ vec2 c=floor(gl_FragCoord.xy);
+ float a=R.x/R.y;
+ float x=(c.x+.5)/R.y,y=(c.y+.5)/R.y;
+ float d=1.-26./R.y-y;                          // the horizon sits just under the title
+ if(d<=0.){O=star(c,1.);return;}
+ float z=.2/d;                                  // depth along the ground
+ float z1=2.4;                                  // past this the road runs straight to the vanishing point
+ float bend=z<z1?1.:exp(-(z-z1)/.3);
+ float q=z<z1?z:z1+.3*(1.-bend);
+ float k=3.14159/LEG;
+ float go=T*.06;                                // the road travels towards you, corner after corner
+ float amp=.55*a;
+ float lat=amp*(track(q*k+go)-.8*track(.3*k+go));  // the camera follows most of the road under it
+ float mid=a*(.5+.06*sin(T*.05))+lat/z;
+ // A road crossing the view at an angle is wider across a screen row, by the secant of its heading (gently capped).
+ float turn=amp*(track(q*k+go+.02)-track(q*k+go-.02))/.04*k*bend;
+ float w=(x-mid)*z/(.09*min(a/1.6,1.)*sqrt(1.+turn*turn/(1.+.3*turn*turn)));
+ float th=cellMask(c),th2=cellMask(c+vec2(3.,5.));
+ // Bars across the road: fixed to the ground, so they travel with it, crowd together with distance, then fade out.
+ float g=fract((z+go/k)*11.);
+ float bar=min(g,1.-g);
+ float foot=z*z/(.2*R.y)*11.;
+ float cross_=(1.-smoothstep(.05,.05+foot,bar))*smoothstep(.45,.12,foot);
+ float edge=1.-smoothstep(.93,1.03,abs(w));
+ float far=1.-.45*smoothstep(1.,7.,z);
+ float near=mix(.74,1.,smoothstep(.25,.7,z));      // softer behind the columns, brightest up beside Now
+ float level=(.86-.27*cross_)*edge*far*near;
+ float lv=clamp(level,0.,1.)*3.;
+ int tone=int(floor(lv))+(fract(lv)>th?1:0);
+ if(tone<1||abs(w)>1.08){O=abs(w)>1.1?star(c,1.):vec4(0.);return;}
+ float s=clamp((w*.5+.5),0.,.999)*5.;
+ int hue=int(floor(s))+(smoothstep(.25,.75,fract(s))>th2?1:0);
+ O=vec4(TONES[hue*3+min(tone,3)-1],1.);
+}`;
+  const ROAD_SHADER = ROAD_PERSPECTIVE;
+  const ROAD_PX = 3, ROAD_FPS = 12;
+  const SPARK_COLORS = ["#e0736f", "#e8a55a", "#d8cf6a", "#6fbf8f", "#5f8fe0", "#9a6fd8"];
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const road = $("road"), sparks = $("sparks");
+  const started = performance.now();
+  let gl = null, roadProg = null, lastRoad = 0;
+  try { gl = road.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false }); } catch {}
+
+  function buildRoad(fragment) {
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram();
+    gl.attachShader(p, shader(gl.VERTEX_SHADER, "#version 300 es\nvoid main(){vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(v*2.-1.,0.,1.);}"));
+    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fragment));
+    gl.linkProgram(p);
+    return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null;
+  }
+  function roadProgram() {
+    if (roadProg) return roadProg;
+    let p = buildRoad(ROAD_SHADER), ribbon = ROAD_SHADER === ROAD_RIBBON;
+    if (!p) { p = buildRoad(ROAD_RIBBON); ribbon = true; }
+    return roadProg = { p, ribbon, R: gl.getUniformLocation(p, "R"), T: gl.getUniformLocation(p, "T") };
+  }
+  function drawRoad(now) {
+    if (!gl) return;
+    const g = roadProgram();
+    gl.viewport(0, 0, road.width, road.height);
+    gl.useProgram(g.p);
+    gl.uniform2f(g.R, road.width, road.height);
+    gl.uniform1f(g.T, calm.matches ? 12 : (now - started) / 1000 + 12);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // The road fills the window behind the panels. The ribbon fallback ends in the gap under Now instead.
+  function sizeRoad() {
+    const ribbon = !!gl && roadProgram().ribbon;
+    road.classList.toggle("ribbon", ribbon);
+    if (ribbon) {
+      const lead = document.querySelector(".now-block");
+      const bottom = lead.getBoundingClientRect().bottom + scrollY;
+      document.documentElement.style.setProperty("--road-h", Math.round(bottom + 44) + "px");
+    }
+    const r = road.getBoundingClientRect();
+    const w = Math.max(2, Math.ceil(r.width / ROAD_PX)), h = Math.max(2, Math.ceil(r.height / ROAD_PX));
+    if (road.width !== w || road.height !== h) { road.width = w; road.height = h; }
+    drawRoad(performance.now());
+  }
+  function roadFrame(now) {
+    requestAnimationFrame(roadFrame);
+    if (document.hidden || calm.matches || now - lastRoad < 1000 / ROAD_FPS - 2) return;
+    lastRoad = now;
+    drawRoad(now);
+  }
+  // One piece: a lumpy outline that dissolves into grain at the edge. `soft` widens that edge.
+  function grit(color, size, soft) {
+    const c = new OffscreenCanvas(size, size), g = c.getContext("2d"), img = g.createImageData(size, size);
+    const [cr, cg, cb] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+    const p = [0, 0, 0].map(() => Math.random() * 6.28), mid = (size - 1) / 2;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const a = Math.atan2(y - mid, x - mid), r = Math.hypot(x - mid, y - mid) / (size / 2);
+      const edge = .68 + .15 * Math.sin(a * 2 + p[0]) + .1 * Math.sin(a * 3 + p[1]) + .06 * Math.sin(a * 5 + p[2]);
+      const body = Math.min(1, Math.max(0, (edge - r) / soft + .5));
+      const grain = Math.random(), i = (y * size + x) * 4, tone = .78 + .34 * Math.random();
+      if (grain > body * 1.5) continue;
+      img.data[i] = cr * tone; img.data[i + 1] = cg * tone; img.data[i + 2] = cb * tone;
+      img.data[i + 3] = 255 * body * (.5 + .5 * grain);
+    }
+    g.putImageData(img, 0, 0);
+    return { type: "bitmap", bitmap: c.transferToImageBitmap(), matrix: [1, 0, 0, 1, -size / 2, -size / 2] };
+  }
+  const shoot = window.confetti && window.OffscreenCanvas ? confetti.create($("sparks"), { resize: true, useWorker: false }) : null;
+  const flecks = shoot ? SPARK_COLORS.flatMap(c => [grit(c, 12, .3), grit(c, 17, .4), grit(c, 23, .5)]) : [];
+  const dust = shoot ? SPARK_COLORS.map(c => grit(c, 38, 1.1)) : [];
+  function burst(target) {
+    if (calm.matches || !shoot) return;
+    const r = target.getBoundingClientRect();
+    const origin = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight };
+    shoot({ origin, shapes: dust, particleCount: 9, spread: 360, startVelocity: 3, decay: .93, gravity: .06, ticks: 130, scalar: 1.3 });
+    shoot({ origin, shapes: flecks, particleCount: 24, angle: 90, spread: 240, startVelocity: 5.5, decay: .95, gravity: .24, ticks: 175 });
+  }
+
+  // ---------- live cards ----------
+  // The platform reconnects a live listener by itself through ordinary drops, so it is left alone
+  // unless it reports that it has ended. Only then does the page start a new one.
+  function listen() {
+    clearTimeout(slowLoad);
+    slowLoad = setTimeout(() => { offline = true; showNote(); render(); }, 10000);
+    db.collection("cards").onSnapshot(snap => {
+      stored = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      replay();
+      state = "ready";
+      if (!(snap.metadata && snap.metadata.fromCache)) { clearTimeout(slowLoad); offline = false; listenTries = 0; }
+      showNote();
+      render();
+    }, async e => {
+      clearTimeout(slowLoad);
+      if (FINAL.has(e && e.code)) {
+        if (state === "ready") problem = "This board stopped updating. Reload the page."; else state = "error";
+        showNote(); render();
+        return;
+      }
+      offline = true;
+      showNote(); render();
+      await pause(backoff(++listenTries));
+      listen();
+    });
+  }
+
+  // ---------- boot ----------
+  render();
+  (async () => {
+    try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch { db = null; }
+    if (!db) { state = "nodb"; canWrite = false; $("add").hidden = true; render(); return; }
+    listen();
+    try {
+      const u = await window.claude.use("user");
+      const w = u && u.can ? await u.can("data.write") : null;
+      if (w === false) { canWrite = false; $("add").hidden = true; render(); }
+    } catch {}
+  })();
+  addEventListener("resize", sizeRoad);
+  const roadWatch = new ResizeObserver(sizeRoad);
+  roadWatch.observe(document.querySelector(".now-block"));
+  sizeRoad();
+  requestAnimationFrame(roadFrame);
+})();
+</script>
