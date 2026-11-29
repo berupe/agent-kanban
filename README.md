@@ -12,7 +12,7 @@ Tell Claude:
 
 > Publish `board.html` from https://github.com/berupe/agent-kanban as an artifact with the `db` capability, add the cards in `starter-cards.json` to its `cards` collection, then open it.
 
-It comes with two starter cards to get you going. Add your own from chat ("add a card: renew the domain, due Dec 19") or with the **+** button.
+It comes with a few starter cards to get you going. Add your own from chat ("add a card: renew the domain, due Dec 19") or with the **+** button.
 
 ## How it works
 
@@ -40,6 +40,10 @@ Cards live in the `cards` collection. One document per card:
 | `doneAt` | Set when moved to `done` |
 
 Rules: keep Now at three cards or fewer. Put new cards in the right column. Mark cards done when the user says so in chat.
+
+## Feedback and ideas
+
+This is free and open source, made to be shared. I'd love to hear how you use it, what you changed, or ideas to make it better. [Open an issue](https://github.com/berupe/agent-kanban/issues) or send a pull request.
 
 ## Credits
 
